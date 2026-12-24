@@ -404,7 +404,7 @@ func flagUsage(f *pflag.FlagSet) string {
 }
 
 func openFile(fileName string) (*os.File, error) {
-	if fileName == "" {
+	if fileName == "" || fileName == "-" {
 		fd := os.Stdin.Fd()
 		if term.IsTerminal(int(fd)) {
 			return nil, ErrMissingFile
@@ -414,21 +414,36 @@ func openFile(fileName string) (*os.File, error) {
 	return os.Open(fileName)
 }
 
-// copyOutput outputs the content of the specified file or standard input.
+// copyOutput outputs the content of the specified files or standard input.
+// A file that cannot be read does not stop the files after it.
 func copyOutput(args []string) error {
 	files := argsToFiles(args)
-	fileName := ""
-	if len(files) > 0 {
-		fileName = files[0]
+	if len(files) == 0 {
+		files = []string{"-"}
 	}
+	// In exec mode, the arguments after the first are not files.
+	if execCommand {
+		files = files[:1]
+	}
+	var errs []error
+	for _, fileName := range files {
+		errs = append(errs, copyFile(oviewer.STDOUTPIPE, fileName))
+	}
+	return errors.Join(errs...)
+}
+
+// copyFile copies the content of the specified file or standard input to w.
+func copyFile(w io.Writer, fileName string) error {
 	file, err := openFile(fileName)
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	// Standard input can be specified more than once.
+	if file != os.Stdin {
+		defer file.Close()
+	}
 
-	r := io.Reader(file)
-	_, err = io.Copy(oviewer.STDOUTPIPE, r)
+	_, err = io.Copy(w, file)
 	return err
 }
 
